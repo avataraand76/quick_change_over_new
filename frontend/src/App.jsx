@@ -7,6 +7,7 @@ import LoginPage from "./pages/LoginPage";
 import HomePage from "./pages/HomePage";
 import DashboardPage from "./pages/dashboard/DashboardPage";
 import AdminPage from "./pages/AdminPage";
+import PlanAssignPage from "./pages/PlanAssignPage";
 import theme from "./theme";
 
 function App() {
@@ -41,6 +42,15 @@ function App() {
               element={
                 <ProtectedRoute requireAdmin>
                   <AdminPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/phan-cong"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <PlanAssignPage />
                 </ProtectedRoute>
               }
             />

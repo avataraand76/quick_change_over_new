@@ -114,6 +114,37 @@ export const api = {
       return response.data;
     },
   },
+
+  plans: {
+    /** Mọi kế hoạch MoiTao gom theo (chuyền, mã hàng) kèm PO và người phụ trách. */
+    list: async ({ line } = {}) => {
+      const response = await httpConnect.get("/api/plans", {
+        params: { line },
+      });
+      return response.data;
+    },
+    /** Người có thể được phân công (đã được cấp quyền vào QCO). */
+    owners: async () => {
+      const response = await httpConnect.get("/api/plans/owners");
+      return response.data;
+    },
+    /** Gán người phụ trách; id_nhan_vien = null để gỡ. */
+    assignOwner: async (items, id_nhan_vien) => {
+      const response = await httpConnect.put("/api/plans/owner", {
+        items,
+        id_nhan_vien,
+      });
+      return response.data;
+    },
+    /** Đánh dấu / bỏ đánh dấu các lượt là mã hàng lặp lại. */
+    setRepeat: async (items, is_repeat) => {
+      const response = await httpConnect.put("/api/plans/repeat", {
+        items,
+        is_repeat,
+      });
+      return response.data;
+    },
+  },
 };
 
 export default api;

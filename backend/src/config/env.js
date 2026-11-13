@@ -54,7 +54,8 @@ const env = {
     port: Number(optional("MSSQL_PORT", "1433")),
     user: optional("MSSQL_USER"),
     password: optional("MSSQL_PASSWORD"),
-    database: optional("MSSQL_HIGMF"),
+    higmfDatabase: optional("MSSQL_HIGMF"),
+    hiproDatabase: optional("MSSQL_HIPRO"),
   },
 
   // ── JWT ─────────────────────────────────────────────────────────────────

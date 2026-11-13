@@ -5,6 +5,9 @@
 // Tuân thủ nguyên tắc:
 // - `db.hr` (sync_data_hi_time_sheet): CHỈ ĐỌC thông tin nhân viên, phòng ban, bộ phận.
 // - `db.app` (qco_database): ĐỌC & GHI tb_permission, tb_user_permission.
+//
+// XOÁ MỀM: không bao giờ DELETE. Dòng bị xoá được ghi deleted_at / deleted_by
+// và mọi câu đọc đều lọc `deleted_at IS NULL`.
 
 const { db } = require("../../database");
 
@@ -15,7 +18,12 @@ const { db } = require("../../database");
  */
 const getAllPermissions = async () => {
   const [rows] = await db.app.query(
-    "SELECT id_permission, name_permission FROM tb_permission ORDER BY id_permission ASC"
+    `
+    SELECT id_permission, name_permission
+    FROM tb_permission
+    WHERE deleted_at IS NULL
+    ORDER BY id_permission ASC
+    `
   );
   return rows;
 };
@@ -99,6 +107,8 @@ const getUserPermissions = async (idNhanVien) => {
     FROM tb_user_permission up
     JOIN tb_permission p ON up.id_permission = p.id_permission
     WHERE up.id_nhan_vien = ?
+      AND up.deleted_at IS NULL
+      AND p.deleted_at IS NULL
     ORDER BY p.id_permission ASC
     `,
     [idNhanVien]
@@ -117,6 +127,8 @@ const getAllUserPermissions = async () => {
     SELECT up.id_nhan_vien, p.name_permission
     FROM tb_user_permission up
     JOIN tb_permission p ON up.id_permission = p.id_permission
+    WHERE up.deleted_at IS NULL
+      AND p.deleted_at IS NULL
     ORDER BY up.id_nhan_vien ASC, p.id_permission ASC
     `
   );
@@ -169,8 +181,10 @@ const getEmployeesByIds = async (ids) => {
 };
 
 /**
- * Cập nhật quyền cho 1 nhân viên:
- * Dùng Transaction để xóa quyền cũ và chèn quyền mới.
+ * Cập nhật quyền cho 1 nhân viên (trong một transaction):
+ *   1. Quyền bị bỏ -> xoá mềm (ghi deleted_at / deleted_by).
+ *   2. Quyền được cấp -> chèn mới; nếu từng bị xoá mềm thì khôi phục dòng cũ
+ *      (khoá UNIQUE (id_permission, id_nhan_vien) giữ một dòng cho mỗi cặp).
  *
  * @param {number} idNhanVien
  * @param {string[]} permissionNames
@@ -183,7 +197,11 @@ const updateUserPermissions = async (idNhanVien, permissionNames, operatorUserId
     let permissionIds = [];
     if (permissionNames && permissionNames.length > 0) {
       const [perms] = await connection.query(
-        "SELECT id_permission, name_permission FROM tb_permission WHERE name_permission IN (?)",
+        `
+        SELECT id_permission, name_permission
+        FROM tb_permission
+        WHERE name_permission IN (?) AND deleted_at IS NULL
+        `,
         [permissionNames]
       );
       permissionIds = perms.map((p) => p.id_permission);
@@ -191,13 +209,22 @@ const updateUserPermissions = async (idNhanVien, permissionNames, operatorUserId
 
     await connection.beginTransaction();
 
-    // 1. Xóa toàn bộ quyền cũ của nhân viên
+    // 1. Xoá mềm các quyền đang có nhưng không còn trong danh sách mới
     await connection.query(
-      "DELETE FROM tb_user_permission WHERE id_nhan_vien = ?",
-      [idNhanVien]
+      `
+      UPDATE tb_user_permission
+      SET deleted_at = NOW(), deleted_by = ?, updated_by = ?
+      WHERE id_nhan_vien = ?
+        AND deleted_at IS NULL
+        ${permissionIds.length ? "AND id_permission NOT IN (?)" : ""}
+      `,
+      [operatorUserId, operatorUserId, idNhanVien, permissionIds]
     );
 
-    // 2. Chèn danh sách quyền mới (nếu có)
+    // 2. Cấp quyền mới / khôi phục quyền từng bị xoá mềm. Quyền đang hiệu
+    //    lực sẵn thì giữ nguyên (không đổi updated_by).
+    // updated_by đứng TRƯỚC deleted_at: MySQL gán từ trái sang phải, nên
+    // IF(...) còn đọc được deleted_at cũ.
     if (permissionIds.length > 0) {
       const values = permissionIds.map((id_permission) => [
         id_permission,
@@ -207,7 +234,17 @@ const updateUserPermissions = async (idNhanVien, permissionNames, operatorUserId
       ]);
 
       await connection.query(
-        "INSERT INTO tb_user_permission (id_permission, id_nhan_vien, created_by, updated_by) VALUES ?",
+        `
+        INSERT INTO tb_user_permission
+          (id_permission, id_nhan_vien, created_by, updated_by)
+        VALUES ?
+        AS new
+        ON DUPLICATE KEY UPDATE
+          updated_by = IF(tb_user_permission.deleted_at IS NULL,
+                          tb_user_permission.updated_by, new.updated_by),
+          deleted_at = NULL,
+          deleted_by = NULL
+        `,
         [values]
       );
     }

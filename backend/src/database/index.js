@@ -50,8 +50,14 @@ const connectAll = async () => {
     mysqlFactory.testPool(db.hr, env.mysql.hrDatabase),
   ]);
 
+  // MỘT pool cho cả eGMF lẫn HiPro: cùng một SQL Server, truy vấn ghi tên
+  // đầy đủ `eGMF.dbo.X` / `HiPro.dbo.X` nên không cần pool riêng cho từng DB.
+  // (Gọi connect() hai lần trên cùng một pool sẽ lỗi "already connecting".)
   if (db.legacy) {
-    await mssqlFactory.connectPool(db.legacy, env.mssql.database);
+    await mssqlFactory.connectPool(
+      db.legacy,
+      `${env.mssql.higmfDatabase} + ${env.mssql.hiproDatabase}`
+    );
   }
 };
 

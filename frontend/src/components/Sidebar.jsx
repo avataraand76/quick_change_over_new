@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   AdminPanelSettings,
   Assessment,
+  AssignmentInd,
   Avatar,
   Box,
   ChevronLeft,
@@ -51,6 +52,12 @@ const Sidebar = ({ collapsed, onToggleCollapse, isMobile, onCloseMobile }) => {
     },
     ...(isAdmin
       ? [
+          {
+            label: "Phân công mã hàng",
+            path: "/phan-cong",
+            icon: <AssignmentInd fontSize="small" />,
+            description: "Người phụ trách từng mã",
+          },
           {
             label: "Trang Admin",
             path: "/admin",

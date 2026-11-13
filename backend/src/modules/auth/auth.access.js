@@ -48,6 +48,8 @@ const getUserAccess = async (idNhanVien) => {
     FROM tb_user_permission up
     JOIN tb_permission p ON p.id_permission = up.id_permission
     WHERE up.id_nhan_vien = ?
+      AND up.deleted_at IS NULL
+      AND p.deleted_at IS NULL
     `,
     [idNhanVien]
   );

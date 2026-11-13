@@ -10,6 +10,7 @@ const cors = require("cors");
 
 const auth = require("./modules/auth");
 const admin = require("./modules/admin");
+const plans = require("./modules/plans");
 const notFound = require("./middlewares/notFound");
 const errorHandler = require("./middlewares/errorHandler");
 
@@ -30,6 +31,7 @@ app.get("/health", (req, res) => {
 //   app.use("/api/plans", plans.routes);
 app.use("/api/auth", auth.routes);
 app.use("/api/admin", admin.routes);
+app.use("/api/plans", plans.routes);
 
 // ── Bẫy lỗi: PHẢI đặt cuối cùng, đúng thứ tự này ──────────────────────────
 app.use(notFound); // không khớp route nào -> 404 dạng JSON

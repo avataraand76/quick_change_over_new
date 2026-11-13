@@ -39,6 +39,7 @@ export { default as AdminPanelSettings } from "@mui/icons-material/AdminPanelSet
 export { default as ArrowBack } from "@mui/icons-material/ArrowBack";
 export { default as ArrowForward } from "@mui/icons-material/ArrowForward";
 export { default as Assessment } from "@mui/icons-material/Assessment";
+export { default as AssignmentInd } from "@mui/icons-material/AssignmentInd";
 export { default as BarChart } from "@mui/icons-material/BarChart";
 export { default as CalendarMonth } from "@mui/icons-material/CalendarMonth";
 export { default as Category } from "@mui/icons-material/Category";
