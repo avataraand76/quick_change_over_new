@@ -23,18 +23,37 @@ const PAD = { top: 18, right: 54, bottom: 30, left: 36 };
 const PLOT_W = W - PAD.left - PAD.right;
 const PLOT_H = H - PAD.top - PAD.bottom;
 
-const Y_MAX = 120; // trần trục Y (%) - để chỗ cho giá trị vượt 100%
-const Y_TICKS = [0, 20, 40, 60, 80, 100, 120];
+const Y_MIN_MAX = 120; // trần trục Y tối thiểu (%) - để chỗ cho giá trị vượt 100%
 
 const LineChartSvg = ({ categories, series, companySeries, target }) => {
   const [hover, setHover] = useState(null); // chỉ số cột đang rê chuột
 
+  // Trần trục Y nới theo giá trị lớn nhất (bước 20%) để không điểm nào vượt khung
+  const peak = Math.max(
+    0,
+    ...[...series, ...(companySeries ? [companySeries] : [])].flatMap((s) =>
+      s.values.filter((v) => v != null),
+    ),
+  );
+  const Y_MAX = Math.max(Y_MIN_MAX, Math.ceil(peak / 20) * 20);
+  const Y_TICKS = Array.from({ length: Y_MAX / 20 + 1 }, (_, i) => i * 20);
+
   const x = (i) =>
-    PAD.left + (categories.length === 1 ? PLOT_W / 2 : (PLOT_W * i) / (categories.length - 1));
+    PAD.left +
+    (categories.length === 1
+      ? PLOT_W / 2
+      : (PLOT_W * i) / (categories.length - 1));
   const y = (v) => PAD.top + PLOT_H - (PLOT_H * v) / Y_MAX;
 
+  // Tháng không có số (null) -> ngắt nét, điểm sau bắt đầu đoạn mới
   const path = (values) =>
-    values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i)},${y(v)}`).join(" ");
+    values
+      .map((v, i) =>
+        v == null
+          ? ""
+          : `${i === 0 || values[i - 1] == null ? "M" : "L"}${x(i)},${y(v)}`,
+      )
+      .join(" ");
 
   // Gán màu theo thứ tự cố định; chuỗi thứ 6 trở đi (nếu có) dùng lại màu
   // cuối - đúng ra phải gộp thành "Khác", ghi chú để sau này xử lý.
@@ -58,9 +77,14 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
     const MIN_GAP = 13;
     const items = allSeries
       .map((s) => {
-        const value = s.values[s.values.length - 1];
-        return { name: s.name, color: s.color, value, y: y(value) };
+        // Nhãn ở điểm cuối CÓ SỐ; chuỗi rỗng thì bỏ
+        let idx = s.values.length - 1;
+        while (idx >= 0 && s.values[idx] == null) idx -= 1;
+        if (idx < 0) return null;
+        const value = s.values[idx];
+        return { name: s.name, color: s.color, value, x: x(idx), y: y(value) };
       })
+      .filter(Boolean)
       .sort((a, b) => a.y - b.y);
 
     for (let i = 1; i < items.length; i += 1) {
@@ -124,7 +148,7 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
                 fill={dash.inkSoft}
                 fontSize="11"
               >
-                MT {target}%
+                Mục tiêu {target}%
               </text>
             </>
           )}
@@ -168,18 +192,20 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
-              {s.values.map((v, i) => (
-                <circle
-                  key={i}
-                  cx={x(i)}
-                  cy={y(v)}
-                  r={hover === i ? 5.5 : 4}
-                  fill={s.color}
-                  // Vòng viền màu nền tách hai điểm chồng nhau ra
-                  stroke="#031835"
-                  strokeWidth="2"
-                />
-              ))}
+              {s.values.map((v, i) =>
+                v == null ? null : (
+                  <circle
+                    key={i}
+                    cx={x(i)}
+                    cy={y(v)}
+                    r={hover === i ? 5.5 : 4}
+                    fill={s.color}
+                    // Vòng viền màu nền tách hai điểm chồng nhau ra
+                    stroke="#031835"
+                    strokeWidth="2"
+                  />
+                ),
+              )}
             </g>
           ))}
 
@@ -188,7 +214,7 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
           {endLabels.map((l) => (
             <text
               key={l.name}
-              x={x(categories.length - 1) + 8}
+              x={l.x + 8}
               y={l.y + 4}
               fill={l.color}
               fontSize="12"
@@ -199,17 +225,18 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
           ))}
 
           {/* Vùng bắt chuột: phủ kín, chia đều theo số cột */}
-          {categories.map((c, i) => (
-            <rect
-              key={c}
-              x={x(i) - PLOT_W / (categories.length - 1) / 2}
-              y={PAD.top}
-              width={PLOT_W / (categories.length - 1)}
-              height={PLOT_H}
-              fill="transparent"
-              onMouseEnter={() => setHover(i)}
-            />
-          ))}
+          {categories.length > 1 &&
+            categories.map((c, i) => (
+              <rect
+                key={c}
+                x={x(i) - PLOT_W / (categories.length - 1) / 2}
+                y={PAD.top}
+                width={PLOT_W / (categories.length - 1)}
+                height={PLOT_H}
+                fill="transparent"
+                onMouseEnter={() => setHover(i)}
+              />
+            ))}
         </svg>
 
         {/* Bảng giá trị khi rê chuột - đặt ngoài SVG cho dễ định kiểu */}
@@ -231,12 +258,22 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
             }}
           >
             <Typography
-              sx={{ color: dash.ink, fontSize: fontSizes.label, fontWeight: 700, mb: 0.25 }}
+              sx={{
+                color: dash.ink,
+                fontSize: fontSizes.label,
+                fontWeight: 700,
+                mb: 0.25,
+              }}
             >
               {categories[hover]}
             </Typography>
             {allSeries.map((s) => (
-              <Stack key={s.name} direction="row" spacing={0.75} alignItems="center">
+              <Stack
+                key={s.name}
+                direction="row"
+                spacing={0.75}
+                alignItems="center"
+              >
                 <Box
                   sx={{
                     width: 8,
@@ -246,13 +283,19 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
                     flexShrink: 0,
                   }}
                 />
-                <Typography sx={{ color: dash.inkSoft, fontSize: fontSizes.caption }}>
+                <Typography
+                  sx={{ color: dash.inkSoft, fontSize: fontSizes.caption }}
+                >
                   {s.name}
                 </Typography>
                 <Typography
-                  sx={{ color: dash.ink, fontSize: fontSizes.caption, fontWeight: 700 }}
+                  sx={{
+                    color: dash.ink,
+                    fontSize: fontSizes.caption,
+                    fontWeight: 700,
+                  }}
                 >
-                  {s.values[hover]}%
+                  {s.values[hover] == null ? "—" : `${s.values[hover]}%`}
                 </Typography>
               </Stack>
             ))}
@@ -275,7 +318,9 @@ const LineChartSvg = ({ categories, series, companySeries, target }) => {
                 borderTop: `3px ${s.dashed ? "dashed" : "solid"} ${s.color}`,
               }}
             />
-            <Typography sx={{ color: dash.inkSoft, fontSize: fontSizes.caption }}>
+            <Typography
+              sx={{ color: dash.inkSoft, fontSize: fontSizes.caption }}
+            >
               {s.name}
             </Typography>
           </Stack>

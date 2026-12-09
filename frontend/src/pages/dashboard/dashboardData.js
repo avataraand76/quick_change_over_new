@@ -1,19 +1,12 @@
-// frontend/src/pages/dashboard/dashboardMockData.js
+// frontend/src/pages/dashboard/dashboardData.js
 //
-// ⚠ DỮ LIỆU GIẢ - CHỈ ĐỂ DỰNG BỐ CỤC.
-//
-// Toàn bộ số liệu của dashboard nằm TRONG MỘT FILE NÀY. Khi có API thật, chỉ
-// cần đổi `useDashboardData()` bên dưới thành một lời gọi api và xoá phần số
-// liệu cứng - các component không phải sửa gì, vì chúng chỉ nhận props.
-//
-// Số liệu chép theo ảnh mẫu để nhìn ra ngay bố cục đúng hay sai.
+// Cửa lấy dữ liệu duy nhất của dashboard: GET /api/dashboard/changeovers
+// (lần chuyển đổi thực tế theo báo cáo năng suất Hiline + người phụ trách từ
+// trang Phân công). Mọi bảng, KPI, biểu đồ đều tính từ đây; các component chỉ
+// nhận props.
 
-/** Kỳ báo cáo đang xem */
-export const period = {
-  from: "01/08/2026",
-  to: "31/08/2026",
-  updatedAt: "31/08/2026 09:00 AM",
-};
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../../api/api";
 
 /** Mục tiêu hiệu suất từng ngày sau chuyển đổi (%) */
 export const dayTargets = { d1: 60, d2: 70, d3: 80 };
@@ -21,437 +14,179 @@ export const dayTargets = { d1: 60, d2: 70, d3: 80 };
 /** Ngưỡng đạt của HSBQ 3 ngày (%) - dùng cho đường mục tiêu trên biểu đồ */
 export const hsbqTarget = 70;
 
-export const groups = [
-  "NHÓM 1 - DUNG",
-  "NHÓM 2 - HƯƠNG",
-  "NHÓM 3 - TIẾN",
-  "NHÓM 4 - TUYẾT",
-  "NHÓM 5 - XUYÊN",
-];
+const toVnDate = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
 
-/**
- * Một dòng = một lần chuyển đổi.
- *
- * `maMoi` / `maLap`: mã hàng MỚI (khác mã đang chạy) hay LẶP LẠI (cùng mã).
- *   Mỗi dòng chỉ có một trong hai, cái còn lại để null.
- * `d1`/`d2`/`d3`: hiệu suất thực tế ngày 1/2/3 sau chuyển đổi (%).
- * `hsbq3`: trung bình 3 ngày (%).
- * `rampUp`: đạt ramp-up hay không.
- */
-export const rows = [
-  {
-    stt: 1,
-    group: "NHÓM 1 - DUNG",
-    to: "15",
-    maMoi: "BM091MJ",
-    maLap: null,
-    date: "01/08/2026",
-    d1: 41,
-    d2: 70,
-    d3: 81,
-    hsbq3: 64,
-    rampUp: false,
-  },
-  {
-    stt: 2,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "10",
-    maMoi: null,
-    maLap: "AP620MP",
-    date: "01/08/2026",
-    d1: 98,
-    d2: 115,
-    d3: 120,
-    hsbq3: 111,
-    rampUp: true,
-  },
-  {
-    stt: 3,
-    group: "NHÓM 4 - TUYẾT",
-    to: "1",
-    maMoi: "530A",
-    maLap: null,
-    date: "03/08/2026",
-    d1: 18,
-    d2: 23,
-    d3: 42,
-    hsbq3: 28,
-    rampUp: false,
-  },
-  {
-    stt: 4,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "37+38",
-    maMoi: "F48A",
-    maLap: null,
-    date: "03/08/2026",
-    d1: 21,
-    d2: 21,
-    d3: 35,
-    hsbq3: 28,
-    rampUp: false,
-  },
-  {
-    stt: 5,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "7",
-    maMoi: "BF262MJ",
-    maLap: null,
-    date: "06/08/2026",
-    d1: 61,
-    d2: 46,
-    d3: 48,
-    hsbq3: 52,
-    rampUp: false,
-  },
-  {
-    stt: 6,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "21+22",
-    maMoi: null,
-    maLap: "AU943MV",
-    date: "06/08/2026",
-    d1: 77,
-    d2: 71,
-    d3: 82,
-    hsbq3: 77,
-    rampUp: true,
-  },
-  {
-    stt: 7,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "3+5",
-    maMoi: null,
-    maLap: "5365",
-    date: "06/08/2026",
-    d1: 22,
-    d2: 64,
-    d3: 68,
-    hsbq3: 51,
-    rampUp: false,
-  },
-  {
-    stt: 8,
-    group: "NHÓM 3 - TIẾN",
-    to: "29",
-    maMoi: null,
-    maLap: "AW067LS",
-    date: "07/08/2026",
-    d1: 22,
-    d2: 36,
-    d3: 40,
-    hsbq3: 34,
-    rampUp: false,
-  },
-  {
-    stt: 9,
-    group: "NHÓM 1 - DUNG",
-    to: "19",
-    maMoi: "AN075LP",
-    maLap: null,
-    date: "07/08/2026",
-    d1: 21,
-    d2: 31,
-    d3: 37,
-    hsbq3: 30,
-    rampUp: false,
-  },
-  {
-    stt: 10,
-    group: "NHÓM 3 - TIẾN",
-    to: "26",
-    maMoi: "AW731LP",
-    maLap: null,
-    date: "11/08/2026",
-    d1: 39,
-    d2: 31,
-    d3: 37,
-    hsbq3: 36,
-    rampUp: false,
-  },
-  {
-    stt: 11,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "35",
-    maMoi: null,
-    maLap: "N029B",
-    date: "11/08/2026",
-    d1: 28,
-    d2: 43,
-    d3: 60,
-    hsbq3: 44,
-    rampUp: false,
-  },
-  {
-    stt: 12,
-    group: "NHÓM 3 - TIẾN",
-    to: "25",
-    maMoi: null,
-    maLap: "AQ224MP",
-    date: "12/08/2026",
-    d1: 43,
-    d2: 36,
-    d3: 50,
-    hsbq3: 43,
-    rampUp: false,
-  },
-  {
-    stt: 13,
-    group: "NHÓM 3 - TIẾN",
-    to: "30",
-    maMoi: null,
-    maLap: "B8996LJ",
-    date: "13/08/2026",
-    d1: 78,
-    d2: 60,
-    d3: 79,
-    hsbq3: 72,
-    rampUp: true,
-  },
-  {
-    stt: 14,
-    group: "NHÓM 1 - DUNG",
-    to: "20",
-    maMoi: "BG061LJ",
-    maLap: null,
-    date: "14/08/2026",
-    d1: 27,
-    d2: 41,
-    d3: 35,
-    hsbq3: 34,
-    rampUp: false,
-  },
-  {
-    stt: 15,
-    group: "NHÓM 1 - DUNG",
-    to: "11",
-    maMoi: "MB71000H",
-    maLap: null,
-    date: "18/08/2026",
-    d1: 57,
-    d2: 80,
-    d3: 87,
-    hsbq3: 75,
-    rampUp: true,
-  },
-  {
-    stt: 16,
-    group: "NHÓM 1 - DUNG",
-    to: "12",
-    maMoi: "MB71000K",
-    maLap: null,
-    date: "18/08/2026",
-    d1: 31,
-    d2: 37,
-    d3: 54,
-    hsbq3: 41,
-    rampUp: false,
-  },
-  {
-    stt: 17,
-    group: "NHÓM 3 - TIẾN",
-    to: "21+22",
-    maMoi: null,
-    maLap: "BJ103LJ",
-    date: "18/08/2026",
-    d1: 17,
-    d2: 48,
-    d3: 61,
-    hsbq3: 42,
-    rampUp: false,
-  },
-  {
-    stt: 18,
-    group: "NHÓM 4 - TUYẾT",
-    to: "3+5",
-    maMoi: "9416",
-    maLap: null,
-    date: "21/08/2026",
-    d1: 22,
-    d2: 40,
-    d3: 64,
-    hsbq3: 42,
-    rampUp: false,
-  },
-  {
-    stt: 19,
-    group: "NHÓM 2 - HƯƠNG",
-    to: "6",
-    maMoi: "BK041GP",
-    maLap: null,
-    date: "21/08/2026",
-    d1: 66,
-    d2: 45,
-    d3: 66,
-    hsbq3: 59,
-    rampUp: false,
-  },
-  {
-    stt: 20,
-    group: "NHÓM 3 - TIẾN",
-    to: "21+22",
-    maMoi: "MJ7102WK",
-    maLap: null,
-    date: "22/08/2026",
-    d1: 17,
-    d2: 18,
-    d3: 29,
-    hsbq3: 21,
-    rampUp: false,
-  },
-  {
-    stt: 21,
-    group: "NHÓM 5 - XUYÊN",
-    to: "39+40",
-    maMoi: null,
-    maLap: "F048",
-    date: "25/08/2026",
-    d1: 21,
-    d2: 44,
-    d3: 54,
-    hsbq3: 40,
-    rampUp: false,
-  },
-  {
-    stt: 22,
-    group: "NHÓM 1 - DUNG",
-    to: "19",
-    maMoi: "MB71F4SQ",
-    maLap: null,
-    date: "27/08/2026",
-    d1: 34,
-    d2: 47,
-    d3: 50,
-    hsbq3: 44,
-    rampUp: false,
-  },
-  {
-    stt: 23,
-    group: "NHÓM 1 - DUNG",
-    to: "16",
-    maMoi: "F048",
-    maLap: null,
-    date: "28/08/2026",
-    d1: 3,
-    d2: 17,
-    d3: 15,
-    hsbq3: 12,
-    rampUp: false,
-  },
-];
-
-/** Các chỉ số to ở dải đầu trang */
-export const kpi = {
-  totalChangeovers: 23,
-  hsbqCompany: 47,
-  hsbqByDay: { d1: 38, d2: 47, d3: 56 },
-  hsbqMaMoi: 40,
-  hsbqMaLap: 57,
-  rampUpAchieved: 4,
-  rampUpTotal: 23,
+const nowLabel = () => {
+  const now = new Date();
+  const d = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(now);
+  const t = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(now);
+  return `${d} ${t}`;
 };
 
-/** Sáu tháng gần nhất - mỗi nhóm một đường, cộng đường trung bình toàn công ty */
-export const months = ["T3", "T4", "T5", "T6", "T7", "T8"];
+/** Một dòng API -> dòng bảng (API chỉ trả lượt đã phân công). */
+const toRow = (r) => ({
+  stt: r.stt,
+  key: `${r.line}|${r.product}|${r.date}`,
+  group: r.group,
+  to: r.line,
+  maMoi: r.is_repeat ? null : r.product,
+  maLap: r.is_repeat ? r.product : null,
+  date: toVnDate(r.date),
+  dayDates: r.days.map((d) => toVnDate(d.date)),
+  // Chi tiết cách tính từng ngày: { date, rate, qty, target, source }
+  dayInfo: r.days.map((d) => ({ ...d, date: toVnDate(d.date) })),
+  calc: r.calc || null,
+  d1: r.d1,
+  d2: r.d2,
+  d3: r.d3,
+  hsbq3: r.hsbq3,
+  // null = chưa đủ 3 ngày, chưa kết luận
+  rampUp: r.ramp_up,
+});
 
-export const monthlySeries = [
-  { name: "NHÓM 1 - DUNG", values: [59, 69, 94, 72, 69, 43] },
-  { name: "NHÓM 2 - HƯƠNG", values: [92, 61, 83, 53, 54, 63] },
-  { name: "NHÓM 3 - TIẾN", values: [54, 57, 83, 41, 47, 44] },
-  { name: "NHÓM 4 - TUYẾT", values: [37, 61, 12, 28, 18, 40] },
-  { name: "NHÓM 5 - XUYÊN", values: [27, 57, 61, 41, 54, 40] },
-];
-
-export const companySeries = {
-  name: "TOÀN CÔNG TY",
-  values: [54, 61, 83, 53, 54, 47],
+const avgOf = (vals) => {
+  const v = vals.filter((x) => x != null);
+  return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null;
 };
 
-/** Tổng hợp theo nhóm - bảng góc dưới bên trái */
-export const groupSummary = [
-  {
-    group: "NHÓM 1 - DUNG",
-    count: 7,
-    hsbq3: 43,
-    rampUp: "1/7",
-    rampUpPct: 14,
-    maMoi: 43,
-    maLap: null,
-    rating: "Cần cải thiện",
-  },
-  {
-    group: "NHÓM 2 - HƯƠNG",
-    count: 7,
-    hsbq3: 60,
-    rampUp: "2/7",
-    rampUpPct: 29,
-    maMoi: 46,
-    maLap: 71,
-    rating: "Cần cải thiện",
-  },
-  {
-    group: "NHÓM 3 - TIẾN",
-    count: 6,
-    hsbq3: 41,
-    rampUp: "1/6",
-    rampUpPct: 17,
-    maMoi: 29,
-    maLap: 48,
-    rating: "Cần cải thiện",
-  },
-  {
-    group: "NHÓM 4 - TUYẾT",
-    count: 2,
-    hsbq3: 35,
-    rampUp: "0/2",
-    rampUpPct: 0,
-    maMoi: 35,
-    maLap: null,
-    rating: "Cần cải thiện",
-  },
-  {
-    group: "NHÓM 5 - XUYÊN",
-    count: 1,
-    hsbq3: 40,
-    rampUp: "0/1",
-    rampUpPct: 0,
-    maMoi: null,
-    maLap: 40,
-    rating: "Cần cải thiện",
-  },
-];
-
-export const companySummary = {
-  count: 23,
-  hsbq3: 47,
-  rampUp: "4/23",
-  rampUpPct: 17,
-  maMoi: 40,
-  maLap: 57,
+/** Xếp loại theo HSBQ: đạt mục tiêu / trên 75% mục tiêu / thấp hơn. */
+const ratingOf = (hsbq, target) => {
+  if (hsbq == null) return { label: "Chưa có số", level: "none" };
+  if (hsbq >= target) return { label: "Đạt", level: "good" };
+  if (hsbq >= target * 0.75) return { label: "Gần đạt", level: "warn" };
+  return { label: "Cần cải thiện", level: "bad" };
 };
+
+/** Một dòng tổng hợp (một nhóm hoặc toàn công ty). */
+const summarize = (group, list, target) => {
+  const k = computeKpi(list);
+  return {
+    group,
+    count: list.length,
+    hsbq3: k.hsbqCompany,
+    rampUp: `${k.rampUpAchieved}/${k.rampUpTotal}`,
+    rampUpPct: k.rampUpTotal
+      ? Math.round((k.rampUpAchieved / k.rampUpTotal) * 100)
+      : null,
+    maMoi: k.hsbqMaMoi,
+    maLap: k.hsbqMaLap,
+    rating: ratingOf(k.hsbqCompany, target),
+  };
+};
+
+/** "2026-11" -> "T11/26" */
+const monthLabel = (ym) => `T${Number(ym.slice(5))}/${ym.slice(2, 4)}`;
+
+/** KPI tính từ các dòng đang hiển thị (cả khi lọc theo nhóm). */
+export function computeKpi(list) {
+  const decided = list.filter((r) => r.rampUp != null);
+  return {
+    totalChangeovers: list.length,
+    hsbqCompany: avgOf(list.map((r) => r.hsbq3)),
+    hsbqByDay: {
+      d1: avgOf(list.map((r) => r.d1)),
+      d2: avgOf(list.map((r) => r.d2)),
+      d3: avgOf(list.map((r) => r.d3)),
+    },
+    hsbqMaMoi: avgOf(list.filter((r) => r.maMoi).map((r) => r.hsbq3)),
+    hsbqMaLap: avgOf(list.filter((r) => r.maLap).map((r) => r.hsbq3)),
+    rampUpAchieved: decided.filter((r) => r.rampUp).length,
+    rampUpTotal: decided.length,
+  };
+}
 
 /**
  * Cửa duy nhất để trang lấy dữ liệu.
  *
- * KHI CÓ API THẬT: đổi thân hàm này thành
- *
- *     const [data, setData] = useState(null);
- *     useEffect(() => { api.dashboard.overview({ from, to, group }).then(...) }, [...]);
- *     return { ...data, loading };
- *
- * và xoá các hằng số ở trên. Không component nào phải sửa.
+ * @param {{from?: string, to?: string}} range YYYY-MM-DD; bỏ trống = đầu tháng -> hôm nay
  */
-export const useDashboardData = () => ({
-  period,
-  dayTargets,
-  hsbqTarget,
-  groups,
-  rows,
-  kpi,
-  months,
-  monthlySeries,
-  companySeries,
-  groupSummary,
-  companySummary,
-  loading: false,
-});
+export const useDashboardData = ({ from, to } = {}) => {
+  const [state, setState] = useState({
+    loading: true,
+    error: null,
+    payload: null,
+    updatedAt: "",
+  });
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => {
+    setState((s) => ({ ...s, loading: true, error: null }));
+    setTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api.dashboard
+      .changeovers({ from, to })
+      .then((res) => {
+        if (!alive) return;
+        setState({
+          loading: false,
+          error: null,
+          payload: res.data,
+          updatedAt: nowLabel(),
+        });
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setState((s) => ({
+          ...s,
+          loading: false,
+          error:
+            err?.response?.data?.message || "Không tải được số liệu hiệu suất",
+        }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [from, to, tick]);
+
+  return useMemo(() => {
+    const p = state.payload;
+    const realRows = p ? p.rows.map(toRow) : [];
+    const target = p?.hsbq_target ?? hsbqTarget;
+    const realGroups = [...new Set(realRows.map((r) => r.group))].sort((a, b) =>
+      a.localeCompare(b, "vi"),
+    );
+    return {
+      // Kỳ đang xem dạng YYYY-MM-DD (cho bộ chọn ngày)
+      range: p ? p.period : { from: "", to: "" },
+      period: {
+        from: p ? toVnDate(p.period.from) : "",
+        to: p ? toVnDate(p.period.to) : "",
+        updatedAt: state.updatedAt,
+      },
+      dayTargets: p?.day_targets || dayTargets,
+      hsbqTarget: target,
+      groups: realGroups,
+      rows: realRows,
+      kpi: computeKpi(realRows),
+      months: (p?.monthly.months || []).map(monthLabel),
+      // Giữ thứ tự nhóm cố định (như bộ lọc) để màu mỗi đường không đổi
+      monthlySeries: realGroups
+        .map((g) => p?.monthly.series.find((x) => x.name === g))
+        .filter(Boolean),
+      companySeries: p
+        ? { name: "TOÀN CÔNG TY", values: p.monthly.company }
+        : null,
+      groupSummary: realGroups.map((g) =>
+        summarize(
+          g,
+          realRows.filter((r) => r.group === g),
+          target,
+        ),
+      ),
+      companySummary: summarize("TOÀN CÔNG TY", realRows, target),
+      loading: state.loading,
+      error: state.error,
+      reload,
+    };
+  }, [state, reload]);
+};

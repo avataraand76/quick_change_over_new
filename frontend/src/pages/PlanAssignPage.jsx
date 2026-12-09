@@ -1058,7 +1058,10 @@ const PlanAssignPage = () => {
                     <th>Khách hàng</th>
                     <th>Chủng loại</th>
                     <th className="right">Số lượng</th>
-                    <th>Vào chuyền</th>
+                    <th>
+                      Ngày vào chuyền <br />
+                      dự kiến
+                    </th>
                     <th className="right">Định mức</th>
                   </tr>
                 </TableHead>

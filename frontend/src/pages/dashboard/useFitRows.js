@@ -54,7 +54,7 @@ export function useFitRows(rowCount) {
       // 2 dòng nên co nhiều không lợi bao nhiêu, mà lại khó đọc.
       box.style.setProperty(
         "--head-font",
-        `${Math.max(HEAD_MIN_FONT, font + 0.5).toFixed(2)}px`
+        `${Math.max(HEAD_MIN_FONT, font + 0.5).toFixed(2)}px`,
       );
     };
 

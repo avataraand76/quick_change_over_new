@@ -13,7 +13,7 @@ const required = (name) => {
   const value = process.env[name];
   if (!value) {
     throw new Error(
-      `Thiếu biến môi trường bắt buộc: ${name}. Kiểm tra lại file .env`
+      `Thiếu biến môi trường bắt buộc: ${name}. Kiểm tra lại file .env`,
     );
   }
   return value;
@@ -43,6 +43,12 @@ const env = {
 
     /** DB nhân sự DÙNG CHUNG toàn công ty (chỉ đọc). */
     hrDatabase: required("DATA_HITIMESHEET_DATABASE"),
+
+    /** DB báo cáo hàng MITSU (chỉ đọc, cùng máy chủ): quét code lần 2. */
+    reportMitsuDatabase: optional(
+      "MYSQL_REPORT_MITSU_DATABASE",
+      "report_mitsu",
+    ),
   },
 
   // ── MSSQL (tuỳ chọn) ────────────────────────────────────────────────────

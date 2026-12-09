@@ -8,13 +8,12 @@
 // 3. Phù hợp 100dvh ("nằm gọn trong 1 khung hình" trên màn hình Desktop/TV) và cuộn mượt trên màn hình nhỏ.
 // 4. Giữ nguyên cấu trúc bảng chi tiết 14 cột (MÃ HÀNG -> MÃ MỚI, LẶP LẠI và NGÀY 1/2/3 -> Mục tiêu, Thực tế).
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   BarChart,
   Box,
   Button,
   ButtonBase,
-  CalendarMonth,
   Category,
   Chip,
   dash,
@@ -37,10 +36,17 @@ import {
 } from "../../ui";
 import MainLayout from "../../components/MainLayout";
 import DashPanel from "./DashPanel";
+import PeriodPicker from "./PeriodPicker";
 import LineChartSvg from "./LineChartSvg";
 import BarChartSvg from "./BarChartSvg";
-import { useDashboardData } from "./dashboardMockData";
+import { computeKpi, useDashboardData } from "./dashboardData";
 import { useFitRows } from "./useFitRows";
+
+/** "64%" hoặc "—" khi chưa có số (chưa tới ngày đó / chưa đủ 3 ngày). */
+const pct = (v) => (v == null ? "—" : `${v}%`);
+/** Màu theo ngưỡng; chưa có số thì màu chữ phụ. */
+const pctColor = (v, target) =>
+  v == null ? dash.inkMuted : dashStatusColor(v, target);
 
 // ══════════════════════════════════════════════════════════════════════════
 // CÁC COMPONENT PHỤ TRỢ ĐỒNG BỘ THEME VỚI HOMEPAGE & ADMINPAGE
@@ -249,10 +255,14 @@ const HBar = ({ label, value, highlight }) => (
         fontSize: "0.82rem",
         lineHeight: 1.25,
         fontWeight: highlight ? 700 : 600,
-        width: 92,
+        width: 128,
         flexShrink: 0,
         textAlign: "right",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
       }}
+      title={label}
     >
       {label}
     </Typography>
@@ -268,7 +278,7 @@ const HBar = ({ label, value, highlight }) => (
     >
       <Box
         sx={{
-          width: `${Math.min(value, 100)}%`,
+          width: `${Math.min(value ?? 0, 100)}%`,
           height: "100%",
           background: highlight
             ? dash.gradients.success
@@ -290,7 +300,7 @@ const HBar = ({ label, value, highlight }) => (
         fontVariantNumeric: "tabular-nums",
       }}
     >
-      {value}%
+      {pct(value)}
     </Typography>
   </Stack>
 );
@@ -299,13 +309,142 @@ const HBar = ({ label, value, highlight }) => (
 // COMPONENT CHÍNH CỦA TRANG
 // ══════════════════════════════════════════════════════════════════════════
 
+/** Màu nhãn xếp loại nhóm */
+const RATING_STYLE = {
+  good: {
+    fg: dash.status.good,
+    bg: "rgba(34, 197, 94, 0.12)",
+    bd: "rgba(34, 197, 94, 0.28)",
+  },
+  warn: {
+    fg: dash.status.warn,
+    bg: "rgba(245, 158, 11, 0.12)",
+    bd: "rgba(245, 158, 11, 0.28)",
+  },
+  bad: {
+    fg: dash.status.bad,
+    bg: "rgba(239, 68, 68, 0.1)",
+    bd: "rgba(239, 68, 68, 0.2)",
+  },
+  none: {
+    fg: dash.inkMuted,
+    bg: "transparent",
+    bd: "rgba(255, 255, 255, 0.12)",
+  },
+};
+
+const fmtNum = (v) => (v == null ? "—" : Math.round(v).toLocaleString("vi-VN"));
+
+/** Tooltip ngày chuyển đổi: vì sao ngày này là n1 (B1) và ngày 1-3. */
+const changeoverTip = (r) => {
+  const c = r.calc;
+  const lines = [`Ngày 1-3: ${r.dayDates.join(", ")}`];
+  if (r.calc?.customer === "MITSU") {
+    lines.push("Hàng MITSU: ngày 1-3 tính theo số quét code lần 2");
+  }
+  if (c) {
+    lines.push(
+      `Mã cũ ${c.prev_product}: còn lại ${fmtNum(c.a)} < may hôm trước ${fmtNum(c.b)}`
+    );
+    lines.push(
+      c.missing_std
+        ? "Chưa có khai báo định mức (SAM/T) cho chuyền + mã này - chưa tính được ngày 1"
+        : `SAM ${fmtNum(c.sam)}s · T ${fmtNum(c.t)}s · t- ${fmtNum(c.t_old)}s (${
+            c.std_source === "chot_ngay"
+              ? "chốt ngày chuyển đổi"
+              : "khai báo hiện tại - chưa có bản chốt ngày"
+          })`
+    );
+  }
+  return <Box sx={{ whiteSpace: "pre-line" }}>{lines.join("\n")}</Box>;
+};
+
+/** Ô hiệu suất một ngày: hover xem số quét / định mức. */
+const DayRate = ({ info, value, mitsu }) => {
+  if (!info) return pct(value);
+  const sourceLabel =
+    info.source === "quet_c2"
+      ? "Quét code lần 2 (MITSU)"
+      : info.source === "khong_co"
+        ? mitsu
+          ? "(Chưa có quét code lần 2)"
+          : "(Chưa có nhập kho)"
+        : "Nhập kho";
+  const tip = [
+    `${info.date}: ${sourceLabel} ${fmtNum(info.qty)} / Định mức ${fmtNum(info.target)}`,
+  ].join("\n");
+  return (
+    <Tooltip
+      title={<Box sx={{ whiteSpace: "pre-line" }}>{tip}</Box>}
+      arrow
+      placement="top"
+    >
+      <Box component="span">{pct(value)}</Box>
+    </Tooltip>
+  );
+};
+
+/** Y / N, hoặc "…" khi chưa đủ 3 ngày để kết luận. */
+const RAMP_STYLE = {
+  yes: {
+    fg: dash.status.good,
+    bg: "rgba(34, 197, 94, 0.15)",
+    bd: "rgba(34, 197, 94, 0.3)",
+  },
+  no: {
+    fg: dash.status.bad,
+    bg: "rgba(239, 68, 68, 0.15)",
+    bd: "rgba(239, 68, 68, 0.3)",
+  },
+  wait: {
+    fg: dash.inkMuted,
+    bg: "rgba(255, 255, 255, 0.05)",
+    bd: "rgba(255, 255, 255, 0.15)",
+  },
+};
+const RampUpBadge = ({ value }) => {
+  const st =
+    value == null ? RAMP_STYLE.wait : value ? RAMP_STYLE.yes : RAMP_STYLE.no;
+  const badge = (
+    <Box
+      sx={{
+        display: "inline-block",
+        px: "0.5em",
+        py: "0.05em",
+        borderRadius: "4px",
+        fontSize: "0.95em",
+        lineHeight: 1.3,
+        fontWeight: 800,
+        background: st.bg,
+        color: st.fg,
+        border: `1px solid ${st.bd}`,
+      }}
+    >
+      {value == null ? "…" : value ? "Y" : "N"}
+    </Box>
+  );
+  return value == null ? (
+    <Tooltip title="Chưa đủ 3 ngày may để kết luận" arrow placement="top">
+      {badge}
+    </Tooltip>
+  ) : (
+    badge
+  );
+};
+
 const DashboardPage = () => {
-  const data = useDashboardData();
-  const [selectedGroup, setSelectedGroup] = useState("TẤT CẢ");
+  // Kỳ báo cáo: rỗng = mặc định của backend (đầu tháng -> hôm nay)
+  const [range, setRange] = useState({});
+  const data = useDashboardData(range);
+  const [pickedGroup, setSelectedGroup] = useState("TẤT CẢ");
+  // Đổi kỳ mà nhóm đang chọn không còn lượt nào -> quay về "Tất cả"
+  const selectedGroup = data.groups.includes(pickedGroup)
+    ? pickedGroup
+    : "TẤT CẢ";
   const [chartViewMode, setChartViewMode] = useState("line");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(data.period.updatedAt);
+  const isRefreshing = data.loading;
+  const lastUpdated = data.period.updatedAt || "Đang tải...";
 
   // Lắng nghe trạng thái toàn màn hình
   useEffect(() => {
@@ -324,24 +463,7 @@ const DashboardPage = () => {
     }
   };
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    setTimeout(() => {
-      setIsRefreshing(false);
-      const now = new Date();
-      const dateStr = new Intl.DateTimeFormat("vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      }).format(now);
-      const timeStr = new Intl.DateTimeFormat("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      }).format(now);
-      setLastUpdated(`${dateStr} ${timeStr}`);
-    }, 600);
-  };
+  const handleRefresh = () => data.reload();
 
   // Lọc dữ liệu theo nhóm
   const rows = useMemo(
@@ -354,18 +476,20 @@ const DashboardPage = () => {
 
   const barsByLine = useMemo(
     () =>
-      rows.map((r) => ({
-        label: r.to,
-        value: r.hsbq3,
-        flag: r.rampUp,
-      })),
+      rows
+        .filter((r) => r.hsbq3 != null)
+        .map((r) => ({
+          label: r.to,
+          value: r.hsbq3,
+          flag: r.rampUp,
+        })),
     [rows]
   );
 
   const barsMaMoi = useMemo(
     () =>
       rows
-        .filter((r) => r.maMoi)
+        .filter((r) => r.maMoi && r.hsbq3 != null)
         .map((r) => ({ label: r.maMoi, value: r.hsbq3, flag: r.rampUp })),
     [rows]
   );
@@ -373,38 +497,15 @@ const DashboardPage = () => {
   const barsMaLap = useMemo(
     () =>
       rows
-        .filter((r) => r.maLap)
+        .filter((r) => r.maLap && r.hsbq3 != null)
         .map((r) => ({ label: r.maLap, value: r.hsbq3, flag: r.rampUp })),
     [rows]
   );
 
   const { dayTargets, hsbqTarget } = data;
 
-  // Tính toán KPI động theo nhóm đang chọn
-  const activeKpi = useMemo(() => {
-    if (selectedGroup === "TẤT CẢ" || rows.length === 0) {
-      return data.kpi;
-    }
-    const avg = (arr) =>
-      arr.length
-        ? Math.round(arr.reduce((sum, v) => sum + v, 0) / arr.length)
-        : null;
-    const maMoiVals = rows.filter((r) => r.maMoi).map((r) => r.hsbq3);
-    const maLapVals = rows.filter((r) => r.maLap).map((r) => r.hsbq3);
-    return {
-      totalChangeovers: rows.length,
-      hsbqCompany: avg(rows.map((r) => r.hsbq3)) ?? 0,
-      hsbqByDay: {
-        d1: avg(rows.map((r) => r.d1)) ?? 0,
-        d2: avg(rows.map((r) => r.d2)) ?? 0,
-        d3: avg(rows.map((r) => r.d3)) ?? 0,
-      },
-      hsbqMaMoi: avg(maMoiVals),
-      hsbqMaLap: avg(maLapVals),
-      rampUpAchieved: rows.filter((r) => r.rampUp).length,
-      rampUpTotal: rows.length,
-    };
-  }, [selectedGroup, rows, data.kpi]);
+  // KPI tính lại theo nhóm đang chọn
+  const activeKpi = useMemo(() => computeKpi(rows), [rows]);
 
   const detailScrollRef = useFitRows(rows.length + 1);
   const groupScrollRef = useFitRows(data.groupSummary.length + 1);
@@ -417,26 +518,8 @@ const DashboardPage = () => {
       spacing={1}
       sx={{ flexWrap: "wrap" }}
     >
-      {/* Thời gian */}
-      <Stack
-        direction="row"
-        alignItems="center"
-        spacing={0.75}
-        sx={{
-          px: 1.25,
-          py: 0.4,
-          background: dash.tile,
-          border: `1px solid ${dash.border}`,
-          borderRadius: "8px",
-        }}
-      >
-        <CalendarMonth sx={{ color: dash.status.blue, fontSize: 16 }} />
-        <Typography
-          sx={{ color: dash.inkSoft, fontSize: "0.75rem", fontWeight: 700 }}
-        >
-          {data.period.from} &ndash; {data.period.to}
-        </Typography>
-      </Stack>
+      {/* Kỳ báo cáo */}
+      <PeriodPicker value={data.range} onChange={setRange} />
 
       {/* Bộ chọn nhóm */}
       <Stack
@@ -459,9 +542,7 @@ const DashboardPage = () => {
           return (
             <Tooltip
               key={g}
-              title={
-                g === "TẤT CẢ" ? "Hiển thị toàn bộ các nhóm chuyền" : g
-              }
+              title={g === "TẤT CẢ" ? "Hiển thị toàn bộ các nhóm chuyền" : g}
             >
               <Button
                 size="small"
@@ -655,16 +736,20 @@ const DashboardPage = () => {
           {/* KPI 2: HSBQ Chung */}
           <KpiCard
             icon={<ShowChart />}
-            highlightColor={dashStatusColor(activeKpi.hsbqCompany, hsbqTarget)}
+            highlightColor={pctColor(activeKpi.hsbqCompany, hsbqTarget)}
             label={
               selectedGroup === "TẤT CẢ"
                 ? "HSBQ TOÀN CÔNG TY"
                 : "HSBQ NHÓM ĐANG CHỌN"
             }
-            value={`${activeKpi.hsbqCompany}%`}
-            sub={`Mục tiêu: ${hsbqTarget}% (${
-              activeKpi.hsbqCompany >= hsbqTarget ? "+" : ""
-            }${activeKpi.hsbqCompany - hsbqTarget}%)`}
+            value={pct(activeKpi.hsbqCompany)}
+            sub={
+              activeKpi.hsbqCompany == null
+                ? `Mục tiêu: ${hsbqTarget}%`
+                : `Mục tiêu: ${hsbqTarget}% (${
+                    activeKpi.hsbqCompany >= hsbqTarget ? "+" : ""
+                  }${activeKpi.hsbqCompany - hsbqTarget}%)`
+            }
           />
 
           {/* KPI 3: HSBQ 3 Ngày liên tiếp */}
@@ -692,14 +777,14 @@ const DashboardPage = () => {
                   </Typography>
                   <Typography
                     sx={{
-                      color: dashStatusColor(v, t),
+                      color: pctColor(v, t),
                       fontWeight: 800,
                       fontSize: "0.95rem",
                       lineHeight: 1.1,
                       fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    {v}%
+                    {pct(v)}
                   </Typography>
                 </Box>
               ))}
@@ -928,9 +1013,23 @@ const DashboardPage = () => {
                     </TableHead>
 
                     <TableBody>
+                      {rows.length === 0 && (
+                        <TableRow>
+                          <Cell
+                            colSpan={14}
+                            color={data.error ? dash.status.bad : dash.inkMuted}
+                            sx={{ py: 3 }}
+                          >
+                            {data.loading
+                              ? "Đang tải số liệu hiệu suất..."
+                              : data.error ||
+                                "Chưa có lượt chuyển đổi nào đã phân công trong kỳ này"}
+                          </Cell>
+                        </TableRow>
+                      )}
                       {rows.map((r, i) => (
                         <TableRow
-                          key={r.stt}
+                          key={r.key}
                           sx={{
                             background:
                               i % 2
@@ -957,59 +1056,34 @@ const DashboardPage = () => {
                           <Cell color={r.maLap ? dash.ink : dash.inkMuted}>
                             {r.maLap || "-"}
                           </Cell>
-                          <Cell>{r.date}</Cell>
-                          <Cell color={dash.inkMuted}>{dayTargets.d1}%</Cell>
-                          <Cell
-                            bold
-                            color={dashStatusColor(r.d1, dayTargets.d1)}
-                          >
-                            {r.d1}%
+                          <Cell>
+                            <Tooltip
+                              title={changeoverTip(r)}
+                              arrow
+                              placement="top"
+                            >
+                              <Box component="span">{r.date}</Box>
+                            </Tooltip>
                           </Cell>
-                          <Cell color={dash.inkMuted}>{dayTargets.d2}%</Cell>
-                          <Cell
-                            bold
-                            color={dashStatusColor(r.d2, dayTargets.d2)}
-                          >
-                            {r.d2}%
-                          </Cell>
-                          <Cell color={dash.inkMuted}>{dayTargets.d3}%</Cell>
-                          <Cell
-                            bold
-                            color={dashStatusColor(r.d3, dayTargets.d3)}
-                          >
-                            {r.d3}%
-                          </Cell>
-                          <Cell
-                            bold
-                            color={dashStatusColor(r.hsbq3, hsbqTarget)}
-                          >
-                            {r.hsbq3}%
+                          {["d1", "d2", "d3"].map((k, i) => (
+                            <Fragment key={k}>
+                              <Cell color={dash.inkMuted}>
+                                {dayTargets[k]}%
+                              </Cell>
+                              <Cell bold color={pctColor(r[k], dayTargets[k])}>
+                                <DayRate
+                                  info={r.dayInfo[i]}
+                                  value={r[k]}
+                                  mitsu={r.calc?.customer === "MITSU"}
+                                />
+                              </Cell>
+                            </Fragment>
+                          ))}
+                          <Cell bold color={pctColor(r.hsbq3, hsbqTarget)}>
+                            {pct(r.hsbq3)}
                           </Cell>
                           <Cell>
-                            <Box
-                              sx={{
-                                display: "inline-block",
-                                px: "0.5em",
-                                py: "0.05em",
-                                borderRadius: "4px",
-                                fontSize: "0.95em",
-                                lineHeight: 1.3,
-                                fontWeight: 800,
-                                background: r.rampUp
-                                  ? "rgba(34, 197, 94, 0.15)"
-                                  : "rgba(239, 68, 68, 0.15)",
-                                color: r.rampUp
-                                  ? dash.status.good
-                                  : dash.status.bad,
-                                border: `1px solid ${
-                                  r.rampUp
-                                    ? "rgba(34, 197, 94, 0.3)"
-                                    : "rgba(239, 68, 68, 0.3)"
-                                }`,
-                              }}
-                            >
-                              {r.rampUp ? "Y" : "N"}
-                            </Box>
+                            <RampUpBadge value={r.rampUp} />
                           </Cell>
                         </TableRow>
                       ))}
@@ -1046,45 +1120,42 @@ const DashboardPage = () => {
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             activeKpi.hsbqByDay.d1,
                             dayTargets.d1
                           )}
                         >
-                          {activeKpi.hsbqByDay.d1}%
+                          {pct(activeKpi.hsbqByDay.d1)}
                         </Cell>
                         <Cell bold color={dash.inkMuted}>
                           {dayTargets.d2}%
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             activeKpi.hsbqByDay.d2,
                             dayTargets.d2
                           )}
                         >
-                          {activeKpi.hsbqByDay.d2}%
+                          {pct(activeKpi.hsbqByDay.d2)}
                         </Cell>
                         <Cell bold color={dash.inkMuted}>
                           {dayTargets.d3}%
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             activeKpi.hsbqByDay.d3,
                             dayTargets.d3
                           )}
                         >
-                          {activeKpi.hsbqByDay.d3}%
+                          {pct(activeKpi.hsbqByDay.d3)}
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
-                            activeKpi.hsbqCompany,
-                            hsbqTarget
-                          )}
+                          color={pctColor(activeKpi.hsbqCompany, hsbqTarget)}
                         >
-                          {activeKpi.hsbqCompany}%
+                          {pct(activeKpi.hsbqCompany)}
                         </Cell>
                         <Cell bold color={dash.status.warn}>
                           {activeKpi.rampUpAchieved}/{activeKpi.rampUpTotal}
@@ -1168,14 +1239,12 @@ const DashboardPage = () => {
                     <TableBody>
                       {data.groupSummary.map((g, i) => {
                         const isRowActive = selectedGroup === g.group;
-                        const isGoodRating = g.hsbq3 >= hsbqTarget;
+                        const rs = RATING_STYLE[g.rating.level];
                         return (
                           <TableRow
                             key={g.group}
                             onClick={() =>
-                              setSelectedGroup(
-                                isRowActive ? "TẤT CẢ" : g.group
-                              )
+                              setSelectedGroup(isRowActive ? "TẤT CẢ" : g.group)
                             }
                             sx={{
                               cursor: "pointer",
@@ -1197,11 +1266,8 @@ const DashboardPage = () => {
                               {g.group}
                             </Cell>
                             <Cell>{g.count}</Cell>
-                            <Cell
-                              bold
-                              color={dashStatusColor(g.hsbq3, hsbqTarget)}
-                            >
-                              {g.hsbq3}%
+                            <Cell bold color={pctColor(g.hsbq3, hsbqTarget)}>
+                              {pct(g.hsbq3)}
                             </Cell>
                             <Cell>{g.rampUp}</Cell>
                             <Cell
@@ -1231,23 +1297,15 @@ const DashboardPage = () => {
                                   fontSize: "0.92em",
                                   lineHeight: 1.3,
                                   fontWeight: 700,
-                                  color: isGoodRating
-                                    ? dash.status.good
-                                    : dash.status.bad,
+                                  color: rs.fg,
                                   px: "0.4em",
                                   py: "0.05em",
                                   borderRadius: "4px",
-                                  background: isGoodRating
-                                    ? "rgba(34, 197, 94, 0.12)"
-                                    : "rgba(239, 68, 68, 0.1)",
-                                  border: `1px solid ${
-                                    isGoodRating
-                                      ? "rgba(34, 197, 94, 0.28)"
-                                      : "rgba(239, 68, 68, 0.2)"
-                                  }`,
+                                  background: rs.bg,
+                                  border: `1px solid ${rs.bd}`,
                                 }}
                               >
-                                {g.rating}
+                                {g.rating.label}
                               </Typography>
                             </Cell>
                           </TableRow>
@@ -1274,33 +1332,33 @@ const DashboardPage = () => {
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             data.companySummary.hsbq3,
                             hsbqTarget
                           )}
                         >
-                          {data.companySummary.hsbq3}%
+                          {pct(data.companySummary.hsbq3)}
                         </Cell>
                         <Cell bold color="#ffffff">
                           {data.companySummary.rampUp}
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             data.companySummary.maMoi,
                             hsbqTarget
                           )}
                         >
-                          {data.companySummary.maMoi}%
+                          {pct(data.companySummary.maMoi)}
                         </Cell>
                         <Cell
                           bold
-                          color={dashStatusColor(
+                          color={pctColor(
                             data.companySummary.maLap,
                             hsbqTarget
                           )}
                         >
-                          {data.companySummary.maLap}%
+                          {pct(data.companySummary.maLap)}
                         </Cell>
                         <Cell>-</Cell>
                       </TableRow>
@@ -1325,11 +1383,7 @@ const DashboardPage = () => {
                   }}
                 >
                   {data.groupSummary.map((g) => (
-                    <HBar
-                      key={g.group}
-                      label={g.group.split(" - ")[0]}
-                      value={g.rampUpPct}
-                    />
+                    <HBar key={g.group} label={g.group} value={g.rampUpPct} />
                   ))}
                   <Box
                     sx={{

@@ -35,7 +35,7 @@ import {
 } from "../ui";
 import MainLayout from "../components/MainLayout";
 import { useAuth } from "../hooks/useAuth";
-import { useDashboardData } from "./dashboard/dashboardMockData";
+import { useDashboardData } from "./dashboard/dashboardData";
 
 const HomePage = () => {
   const { user, isAdmin, canEdit } = useAuth();
@@ -65,7 +65,7 @@ const HomePage = () => {
   // Danh sách 5 chuyền có HSBQ 3 ngày thấp nhất cần chú ý hỗ trợ kỹ thuật
   const attentionRows = useMemo(() => {
     return [...data.rows]
-      .filter((r) => !r.rampUp)
+      .filter((r) => r.rampUp === false)
       .sort((a, b) => a.hsbq3 - b.hsbq3)
       .slice(0, 5);
   }, [data.rows]);
@@ -424,7 +424,7 @@ const HomePage = () => {
                     fontVariantNumeric: "tabular-nums",
                   }}
                 >
-                  {kpi.hsbqCompany}%{" "}
+                  {kpi.hsbqCompany ?? "—"}%{" "}
                   <Typography
                     component="span"
                     sx={{

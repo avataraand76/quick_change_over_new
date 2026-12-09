@@ -108,7 +108,7 @@ const BarChartSvg = ({
           </Typography>
         </Stack>
         <Typography sx={{ color: dash.inkMuted, fontSize: fontSizes.caption }}>
-          · {flagLabel} · MT: {target}%
+          · {flagLabel} · Mục tiêu: {target}%
         </Typography>
       </Stack>
 

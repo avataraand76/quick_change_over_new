@@ -145,6 +145,16 @@ export const api = {
       return response.data;
     },
   },
+
+  dashboard: {
+    /** Hiệu suất 3 ngày đầu của các lần chuyển đổi thực tế trong kỳ. */
+    changeovers: async ({ from, to } = {}) => {
+      const response = await httpConnect.get("/api/dashboard/changeovers", {
+        params: { from, to },
+      });
+      return response.data;
+    },
+  },
 };
 
 export default api;

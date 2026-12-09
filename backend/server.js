@@ -29,8 +29,7 @@ const start = async () => {
 
     if (auth.testAccounts.isEnabled()) {
       console.warn(
-        `⚠ Tài khoản test ĐANG BẬT (${auth.testAccounts.names().join(", ")}). ` +
-          `Đặt ALLOW_TEST_ACCOUNTS=false trước khi chạy thật.`
+        `⚠ Tài khoản test ĐANG BẬT (${auth.testAccounts.names().join(", ")}). `
       );
     }
   });
